@@ -58,6 +58,35 @@ class TestMarking:
         assert e["reason"] == "timebox"
         assert e["exit_price"] == 101.0
 
+    def test_timebox_counts_sessions_for_a_position_opened_after_the_switch(self):
+        # Owner's ruling 2026-12-01. Opened Thu 2026-12-10; bars exist only
+        # for real sessions (no 12-25, no 01-01). Weekdays would time it out
+        # on 12-31 after 14 sessions; sessions time it out on 2027-01-04.
+        days = [d for d in pd.bdate_range("2026-12-10", "2027-01-08")
+                if d.date() not in (date(2026, 12, 25), date(2027, 1, 1))]
+        df = pd.DataFrame(
+            [{"Open": 100, "High": 104, "Low": 98, "Close": 101,
+              "Volume": 1_000_000}] * len(days), index=days)
+        p = pos(opened="2026-12-10")
+        assert mark_position(p, df, date(2026, 12, 31), 15) is None
+        e = mark_position(p, df, date(2027, 1, 8), 15)
+        assert e["reason"] == "timebox"
+        assert e["closed"] == "2027-01-04"
+        assert e["days_held"] == 15
+
+    def test_timebox_keeps_the_weekday_count_for_an_earlier_position(self):
+        # Opened 2026-11-10, before the switch: Thanksgiving still counts,
+        # so it times out on 12-01 as it always would have.
+        days = [d for d in pd.bdate_range("2026-11-10", "2026-12-04")
+                if d.date() != date(2026, 11, 26)]
+        df = pd.DataFrame(
+            [{"Open": 100, "High": 104, "Low": 98, "Close": 101,
+              "Volume": 1_000_000}] * len(days), index=days)
+        e = mark_position(pos(opened="2026-11-10"), df, date(2026, 12, 4), 15)
+        assert e["reason"] == "timebox"
+        assert e["closed"] == "2026-12-01"
+        assert e["days_held"] == 15
+
     def test_entry_day_pre_entry_low_does_not_stop(self):
         # 2026-09-09 wide-ASO regression: the entry-day low printed before
         # the mid-session entry existed; the close back inside the bracket

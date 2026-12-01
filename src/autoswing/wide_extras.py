@@ -59,6 +59,17 @@ same morning (c51039b: wide virtual entries fill at a fresh price, falling
 back to the delayed broker quote and saying so). CLOSED to revision;
 changing any of this is a dated, deliberate edit.
 
+2026-12-01, owner's ruling ("change"), sample at 0 of 20 extras: the 15-day
+timebox in the shared mark path counts trading SESSIONS for a position
+opened on or after 2026-12-01 (manage.SESSION_COUNT_FROM); until then it
+counted weekdays, so a market holiday used up a day of the hold. Keyed on
+the open date: the ten wide positions open that day keep the weekday count
+and nothing is rescored. A ledger mechanic that applies to taken and extras
+alike, not a revision: sample, classes, measure and bars above are
+unchanged. Sample rows opened 11-12..11-30 sit under the weekday count and
+later ones under the session count; the only difference is one extra
+session of hold where a holiday falls inside it.
+
 Nothing here is shared with shadow.py's verdicts on purpose: each
 registration is its own frozen artifact.
 """

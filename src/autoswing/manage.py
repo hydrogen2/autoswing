@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+from .calendar import CalendarExpired, is_trading_day
+
 
 @dataclass
 class PositionMeta:
@@ -39,15 +41,56 @@ def save_meta(path: Path, meta: dict[str, PositionMeta]) -> None:
     tmp.replace(path)
 
 
+# The time-box counts trading SESSIONS for anything that starts on or after
+# this date. Anything that started earlier keeps the plain weekday count it
+# started under (owner's ruling 2026-12-01).
+#
+# Until then the count was weekdays only, so a market holiday used up a day
+# of the hold: ELAN, entered 2026-11-10, reached "15" on 2026-12-01 after 14
+# real sessions because Thanksgiving counted, and a position opened in
+# mid-December would have had 13. The rule is keyed on the START date, not
+# on today's date, for two reasons. Every trade lives under one count from
+# entry to exit. And every row that already exists (live exits, shadow
+# ledgers, the Friday replays of closed trades, the 2021-25 backtests)
+# reproduces exactly, because its start date is before the switch.
+SESSION_COUNT_FROM = date(2026, 12, 1)
+
+
+def _is_weekday(d: date) -> bool:
+    return d.weekday() < 5
+
+
+def _is_session(d: date) -> bool:
+    """A weekday the exchange is open.
+
+    Past the calendar's coverage the weekday COUNTS. An exit rule must never
+    stop running because a table expired, and counting a possible holiday
+    can only end a hold a session early, never keep a position past its
+    limit. (The gate refuses new entries past coverage, loudly; this is the
+    quiet half, for positions already open across that edge.)
+    """
+    if d.weekday() >= 5:
+        return False
+    try:
+        return is_trading_day(d)
+    except CalendarExpired:
+        return True
+
+
 def trading_days_between(start: date, end: date) -> int:
-    """Weekday count in (start, end]; no holiday calendar (conservative:
-    holidays count toward the time-box, never extend it)."""
+    """Days in (start, end] that count toward a time-box or a waiting period.
+
+    start >= SESSION_COUNT_FROM: trading sessions (weekdays minus NYSE full
+    closures; an early-close day is a session). Earlier start: weekdays, the
+    count those rows were opened and measured under.
+    """
     if end <= start:
         return 0
+    counts = _is_session if start >= SESSION_COUNT_FROM else _is_weekday
     days, d = 0, start
     while d < end:
         d += timedelta(days=1)
-        if d.weekday() < 5:
+        if counts(d):
             days += 1
     return days
 

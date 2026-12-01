@@ -368,6 +368,16 @@ def v2_verdict(rows: list[dict]) -> dict:
 # are unchanged. Rows 1-2 (CRL, HHH) keep their delayed-quote fills; when
 # the verdict is read, count the rows that opened on the fallback from the
 # journal (shadow.proposal -> entry_price_source).
+#
+# 2026-12-01, owner's ruling ("change"), period at 2/25: the 15-day timebox
+# counts trading SESSIONS for a position opened on or after 2026-12-01
+# (manage.SESSION_COUNT_FROM). Until then it counted weekdays, so a market
+# holiday used up a day of the hold. This is what "15-trading-day timebox"
+# above already says; the code now matches it. Keyed on the open date: the
+# two closed rows and the five positions open that day keep the weekday
+# count, nothing is rescored. Sample and criteria are unchanged. The same
+# counter serves the live book and the wide ledger, so all three moved
+# together, as the registration requires (code path only).
 V2_OOS_VERDICT_N = 25
 V2_OOS_VERDICT_REGISTERED = "2026-11-06"
 V2_OOS_VERDICT_RULE = (
