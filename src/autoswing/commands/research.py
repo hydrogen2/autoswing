@@ -116,6 +116,33 @@ def _dispatch_data(config, journal: Journal, args):
             for b, stats in result["buckets"].items()
         } | {"n_closed": result["n_closed"]})
         return result
+    if args.command == "golive-status":
+        from datetime import date
+
+        from ..config import PROJECT_ROOT
+        from ..golive import golive_status
+        from ..lessons import extract_closed_trades
+        from ..regime import load_benchmark_marks
+
+        n_closed = len(extract_closed_trades(PROJECT_ROOT / "journal"))
+        result = golive_status(
+            n_closed,
+            load_benchmark_marks(PROJECT_ROOT / "state" / "benchmark.jsonl"),
+            date.today(),
+        )
+        journal.record("research.golive_status", summary={
+            "closed_trades": result["closed_trades"]["n"],
+            "months_elapsed": result["months"]["elapsed"],
+            "bot_measured": result["success_bar"]["bot"]["measured"],
+            "benchmark_measured":
+                result["success_bar"]["benchmark"]["measured"],
+            "higher_ratio": result["success_bar"]["higher_ratio"],
+            "ratios_rank": result["success_bar"]["ratios_rank"],
+            "deepest_episode_pct":
+                (result["bad_stretch"]["episodes"][0]["depth_pct"]
+                 if result["bad_stretch"]["episodes"] else None),
+        })
+        return result
     if args.command == "tone-log":
         return _tone_log(args, journal)
     if args.command == "tone-outcomes":

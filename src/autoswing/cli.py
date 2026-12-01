@@ -20,7 +20,7 @@ DATA_COMMANDS = (
     "shadow-mark", "shadow-status", "scan-upcoming",
     "forecast-log", "forecast-score", "forecast-stats",
     "exit-counterfactuals", "log-skip", "skip-outcomes", "insider-outcomes",
-    "regime-outcomes", "fill-quality",
+    "regime-outcomes", "fill-quality", "golive-status",
     "backtest", "lesson-pending", "lesson-log", "lessons", "trim-compare",
     "signal-log", "signal-score", "signal-stats", "signal-ingest",
     "tone-log", "tone-outcomes",
@@ -226,6 +226,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "(stressed = VIX >= 25 or SPY <= -4%% vs 20dma, calm, untagged; "
         "backlog #6, registered 2026-11-20, owner-approved 2026-11-24; "
         "descriptive only, no pass bar, buckets closed to revision)",
+    )
+
+    sub.add_parser(
+        "golive-status",
+        help="scaling-gate read vs the terms written in PLAN.md section 2 "
+        "(closed trades /100, months /6, return-per-unit-drawdown vs VOO, "
+        "drawdown episodes vs the 15%% kill limit; backlog #16, registered "
+        "2026-12-01, closed to revision; read-only, no go/no-go computed)",
     )
 
     bt = sub.add_parser(
