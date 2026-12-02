@@ -128,6 +128,20 @@ class TestVirtualEntryPrice:
         assert res["entry_pricing"]["fresh_vs_ib_last_pct"] == 1.3
 
     @BOTH_BOOKS
+    def test_full_gate_decision_is_journaled(self, tmp_path, monkeypatch, wide):
+        # 2026-12-02: the gate's per-rule verdict existed only on stdout, so
+        # a correct "7 open" printed seconds after a target fill was flagged
+        # as a counter bug and could only be cleared from fill timestamps.
+        # The journaled shadow.proposal must carry the same decision.
+        submit(tmp_path, monkeypatch, empty_account(), wide=wide)
+        (ev,) = shadow_proposals(tmp_path)
+        decision = ev["result"]["decision"]
+        rules = {r["rule"]: r for r in decision["rules"]}
+        assert "max_open_positions" in rules
+        assert "detail" in rules["max_open_positions"]
+        assert "max_gross_exposure" in rules
+
+    @BOTH_BOOKS
     def test_no_fresh_price_falls_back_and_says_so(self, tmp_path, monkeypatch, wide):
         # conftest keeps Yahoo offline: the old chain applies, labelled.
         r = submit(tmp_path, monkeypatch, empty_account(), wide=wide)

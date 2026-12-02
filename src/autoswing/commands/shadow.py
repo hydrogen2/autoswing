@@ -130,6 +130,10 @@ def _shadow_propose(broker: Broker, args):
         "entry_price_source": entry_source,
         "failed_rules": blocking_failures,
         "capacity_failures_informational": capacity_failures,
+        # The full per-rule gate verdict. Until 2026-12-02 it existed only
+        # on stdout, so a claim about what the gate printed (position count,
+        # exposure) could not be checked against the journal.
+        "decision": decision.to_dict(),
     }
     if pricing is not None:
         # Both prices and their ages, so any later read of the ledger can
