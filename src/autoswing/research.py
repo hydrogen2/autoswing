@@ -610,11 +610,43 @@ def fill_quality(journal_dir: Path, tolerance_pct: float = 0.5) -> dict:
     }
 
 
+# Registered period split (docs/research-backlog.md row 17). The first period
+# LANDED at the 2026-12-04 read: n=25 per-row, frozen as registered. The owner
+# ruled 2026-12-09 ("count by name", before any second-period row closed) that
+# the SECOND period — rows logged after the cutoff — is counted ONCE PER NAME:
+# a name's row is the first row logged for that symbol after the cutoff, later
+# rows of the same symbol never count, and the verdict is ready at 20 closed
+# NAMES, with the per-row figures printed beside it as the companion. Both
+# periods disclose the other counting beside the registered one. The four rows
+# below were logged on or before the cutoff but still open at the landing
+# read: they belong to NEITHER period — listed, never averaged.
+# Terms CLOSED to revision; a change is a dated owner ruling in the backlog.
+STOP_GEOM_PERIOD_CUTOFF = "2026-12-04"
+STOP_GEOM_NEITHER_PERIOD = frozenset({
+    ("VSTS", "2026-12-02"), ("VSTS", "2026-12-03"),
+    ("CHA", "2026-12-02"), ("NTSK", "2026-12-04"),
+})
+STOP_GEOM_P2_MIN_NAMES = 20
+
+
+def _once_per_name(rows: list[dict]) -> list[dict]:
+    """First row per symbol, in log order (rows arrive in logged order)."""
+    seen: set[str] = set()
+    out = []
+    for r in rows:
+        if r["symbol"] in seen:
+            continue
+        seen.add(r["symbol"])
+        out.append(r)
+    return out
+
+
 def replay_stop_geometry_skips(skips: list[dict], history: dict,
                                max_hold_days: int = 15,
                                today: date | None = None) -> dict:
     """Aggregate R for trades declined on stop geometry. Closed replays only
-    feed the verdict; still-open ones are reported but not averaged."""
+    feed the verdicts; still-open ones are reported but not averaged. Two
+    registered periods split by logged date (see constants above)."""
     results = []
     for s in skips:
         if s.get("category") != "stop_geometry":
@@ -625,14 +657,16 @@ def replay_stop_geometry_skips(skips: list[dict], history: dict,
         r = replay_skip(s, df, max_hold_days, today)
         if r:
             results.append(r)
-    # The VERDICT counts logged geometry only. Reconstruction cannot recover
+    # The VERDICTS count logged geometry only. Reconstruction cannot recover
     # the stop the brain actually had in mind, and this category is defined
     # by that very number — so reconstructed rows are reported as indicative
     # and never mixed into the number that settles the policy question.
-    logged_closed = [r for r in results
-                     if r["status"] == "closed" and r["basis"] == "logged"]
+    logged = [r for r in results if r["basis"] == "logged"]
     recon_closed = [r for r in results
                     if r["status"] == "closed" and r["basis"] == "reconstructed"]
+
+    def closed(rows):
+        return [r for r in rows if r["status"] == "closed"]
 
     def agg(rows):
         rs = [r["r_multiple"] for r in rows]
@@ -642,13 +676,55 @@ def replay_stop_geometry_skips(skips: list[dict], history: dict,
                 "total_r": round(sum(rs), 2),
                 "win_rate": round(sum(1 for r in rs if r > 0) / len(rs), 3)}
 
+    neither = [r for r in logged
+               if (r["symbol"], r["date"]) in STOP_GEOM_NEITHER_PERIOD]
+    p1 = [r for r in logged if r["date"] <= STOP_GEOM_PERIOD_CUTOFF
+          and (r["symbol"], r["date"]) not in STOP_GEOM_NEITHER_PERIOD]
+    p2 = [r for r in logged if r["date"] > STOP_GEOM_PERIOD_CUTOFF]
+    p1_closed, p2_closed = closed(p1), closed(p2)
+    p2_names = _once_per_name(p2)
+    p2_names_closed = closed(p2_names)
+
     return {
         "n_replayed": len(results),
         "still_open": sum(1 for r in results if r["status"] == "open"),
-        "verdict": agg(logged_closed) | {
-            "verdict_ready": len(logged_closed) >= REPLAY_MIN_N,
+        "verdict": agg(p1_closed) | {
+            "verdict_ready": len(p1_closed) >= REPLAY_MIN_N,
             "min_n_for_verdict": REPLAY_MIN_N,
             "basis": "logged geometry only",
+            "period": "first: logged on or before "
+                      f"{STOP_GEOM_PERIOD_CUTOFF}, frozen as landed at the "
+                      "12-04 read, counted per row as registered",
+            "once_per_name": agg(closed(_once_per_name(p1))) | {
+                "note": "disclosure beside the registered per-row verdict, "
+                        "never the verdict itself",
+            },
+        },
+        "second_period": {
+            "rule": "rows logged after "
+                    f"{STOP_GEOM_PERIOD_CUTOFF}, logged geometry only; the "
+                    "verdict counts ONCE PER NAME — a name's row is the first "
+                    "row logged for that symbol in the period — and is ready "
+                    f"at {STOP_GEOM_P2_MIN_NAMES} closed names (owner ruling "
+                    "2026-12-09); per-row figures beside it are the companion",
+            "verdict": agg(p2_names_closed) | {
+                "unit": "names",
+                "verdict_ready": len(p2_names_closed) >= STOP_GEOM_P2_MIN_NAMES,
+                "min_names_for_verdict": STOP_GEOM_P2_MIN_NAMES,
+                "basis": "logged geometry only",
+                "names_open": [r["symbol"] for r in p2_names
+                               if r["status"] == "open"],
+            },
+            "per_row_companion": agg(p2_closed) | {
+                "note": "companion printed beside the per-name verdict, "
+                        "never the verdict itself",
+            },
+        },
+        "neither_period": {
+            "note": "logged on or before the cutoff but still open at the "
+                    "12-04 landing read: in NEITHER period, listed, never "
+                    "averaged (registration 2026-12-09)",
+            "rows": neither,
         },
         "indicative_reconstructed": agg(recon_closed) | {
             "caveat": "entry/stop inferred from bars, not the brain's actual "

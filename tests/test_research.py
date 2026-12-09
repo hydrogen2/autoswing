@@ -266,6 +266,64 @@ class TestStopGeometryReplay:
         assert out["verdict"]["basis"] == "logged geometry only"
         assert "caveat" in out["indicative_reconstructed"]
 
+    def test_second_period_counts_once_per_name(self):
+        # Owner ruling 2026-12-09: rows logged after 2026-12-04 count once
+        # per name (the FIRST row logged for that symbol), ready at 20
+        # closed names; per-row figures are the companion, never the verdict.
+        from autoswing.research import replay_stop_geometry_skips
+        df = self.frame([100.0, 100.0, 100.0, 88.0], start="2026-12-07")
+        d1 = df.index[0].date().isoformat()
+        d2 = df.index[1].date().isoformat()
+        skips = [
+            {"symbol": "N", "date": d1, "category": "stop_geometry",
+             "entry": 100.0, "stop": 90.0},
+            {"symbol": "N", "date": d2, "category": "stop_geometry",
+             "entry": 101.0, "stop": 90.0},   # later row of the same name
+            {"symbol": "M", "date": d2, "category": "stop_geometry",
+             "entry": 100.0, "stop": 90.0},
+        ]
+        out = replay_stop_geometry_skips(
+            skips, {"N": df, "M": df}, 15, df.index[-1].date())
+        sp = out["second_period"]
+        assert sp["verdict"]["n"] == 2                 # N once + M once
+        assert sp["verdict"]["unit"] == "names"
+        assert sp["verdict"]["verdict_ready"] is False
+        assert sp["verdict"]["min_names_for_verdict"] == 20
+        assert sp["per_row_companion"]["n"] == 3       # every closed row
+        assert out["verdict"]["n"] == 0                # first period untouched
+
+    def test_landing_gap_rows_count_in_neither_period(self):
+        # The four rows logged on or before 2026-12-04 but still open at the
+        # 12-04 landing read are in NEITHER period: listed, never averaged —
+        # even after they close.
+        from autoswing.research import replay_stop_geometry_skips
+        df = self.frame([100.0, 100.0, 100.0, 88.0], start="2026-12-02")
+        skips = [{"symbol": "CHA", "date": "2026-12-02",
+                  "category": "stop_geometry", "entry": 100.0, "stop": 90.0}]
+        out = replay_stop_geometry_skips(
+            skips, {"CHA": df}, 15, df.index[-1].date())
+        assert out["verdict"]["n"] == 0
+        assert out["second_period"]["verdict"]["n"] == 0
+        rows = out["neither_period"]["rows"]
+        assert [r["symbol"] for r in rows] == ["CHA"]
+        assert rows[0]["status"] == "closed"           # closed, still excluded
+
+    def test_first_period_discloses_once_per_name_beside_the_verdict(self):
+        from autoswing.research import replay_stop_geometry_skips
+        df = self.frame([100.0, 100.0, 100.0, 88.0])   # 2026-08 dates: period 1
+        d1 = df.index[0].date().isoformat()
+        d2 = df.index[1].date().isoformat()
+        skips = [
+            {"symbol": "A", "date": d1, "category": "stop_geometry",
+             "entry": 100.0, "stop": 90.0},
+            {"symbol": "A", "date": d2, "category": "stop_geometry",
+             "entry": 100.0, "stop": 90.0},
+        ]
+        out = replay_stop_geometry_skips(skips, {"A": df}, 15,
+                                         df.index[-1].date())
+        assert out["verdict"]["n"] == 2                # registered: per row
+        assert out["verdict"]["once_per_name"]["n"] == 1   # disclosure only
+
     def test_skip_validation_requires_entry_and_stop_together(self):
         from autoswing.research import validate_skip
         base = {"symbol": "X", "category": "stop_geometry", "reason": "wide stop"}
