@@ -38,12 +38,20 @@ zero new capital risk, and answer a named decision.
   approximating past premiums from realized vol would zero out the
   implied-minus-realized gap that is the entire edge. Options work in this
   repo is therefore forward-measured or not done at all.
-- **Earnings-call tone as structured field** — guidance direction /
-  one-time-items flags logged per candidate instead of freeform rationale;
-  regress drift against them at ~100 candidates.
 
 ## Completed
 
+- **Earnings-call tone as structured field** — CLOSED 2026-12-15 by owner
+  ruling ("ok go ahead" on the manager's 12-11 recommendation): logging
+  RETIRED, prompt step 6b removed. The ledger passed its pre-registered
+  n>=100 bar (164 scored at the 12-11 read, 171 on 12-15) and no field
+  separated in the hypothesized direction: guidance "raised" -0.58% fwd-15d
+  (n=77) vs "cut" +1.00% (n=7); one-time items "clean" -0.80% (n=70) vs
+  "material" +3.26% (n=19); backlog rewrite "yes" -1.11% (n=23) vs "no"
+  +1.74% (n=96). No promotion case under the 09-24 bar. The inverse
+  readings were found by looking and are NOT a hypothesis: do not trade or
+  re-propose them. `tone-log` and `tone-outcomes` stay in the CLI so the
+  pending rows finish scoring; the logged fields stay in the journal.
 - **Fill-quality analysis** — SHIPPED 2026-08-31 (e7f1f63), allowlisted for
   the headless manager 09-02 (985898c). Baseline: 28 entry fills, mean
   +44.2 bps improvement vs the approved limit, worst case 0.0 bps. Read it
