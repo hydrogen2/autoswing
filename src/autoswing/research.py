@@ -627,6 +627,18 @@ STOP_GEOM_NEITHER_PERIOD = frozenset({
     ("CHA", "2026-12-02"), ("NTSK", "2026-12-04"),
 })
 STOP_GEOM_P2_MIN_NAMES = 20
+# The first period's verdict as it LANDED at the 2026-12-04 read (owner ruling
+# 2026-12-09: FROZEN at those 25 rows, quoted as-is). The per-run recomputation
+# replays against today's price cache, so upstream price revisions can drift it
+# by a rounding digit (seen 2026-12-18: 0.281/7.03 vs the landed 0.282/7.05).
+# These constants are the registered verdict; the recomputed figures stay in
+# the output beside them so a real divergence (a changed row set) is visible.
+STOP_GEOM_P1_LANDED = {
+    "n": 25, "avg_r": 0.282, "total_r": 7.05, "win_rate": 0.72,
+    "once_per_name": {"n": 19, "avg_r": 0.264, "total_r": 5.02,
+                      "win_rate": 0.684},
+    "landed": "2026-12-04",
+}
 
 
 def _once_per_name(rows: list[dict]) -> list[dict]:
@@ -695,6 +707,13 @@ def replay_stop_geometry_skips(skips: list[dict], history: dict,
             "period": "first: logged on or before "
                       f"{STOP_GEOM_PERIOD_CUTOFF}, frozen as landed at the "
                       "12-04 read, counted per row as registered",
+            "frozen_as_landed": dict(STOP_GEOM_P1_LANDED) | {
+                "note": "the registered verdict — QUOTE THIS. The figures "
+                        "beside it are a per-run recomputation from today's "
+                        "price cache and can drift with upstream price "
+                        "revisions; a recomputed n different from 25 means "
+                        "the row set changed and is a defect to triage",
+            },
             "once_per_name": agg(closed(_once_per_name(p1))) | {
                 "note": "disclosure beside the registered per-row verdict, "
                         "never the verdict itself",

@@ -324,6 +324,30 @@ class TestStopGeometryReplay:
         assert out["verdict"]["n"] == 2                # registered: per row
         assert out["verdict"]["once_per_name"]["n"] == 1   # disclosure only
 
+    def test_first_period_verdict_carries_the_landed_frozen_figures(self):
+        # Owner ruling 2026-12-09: the first period is FROZEN as it landed at
+        # the 12-04 read (n=25, +0.282R, +7.05R, 72%; once-per-name 19,
+        # +0.264R, +5.02R). The recomputation drifts with price-cache
+        # revisions, so the output must carry the landed figures verbatim,
+        # independent of what the replay computes from the input rows.
+        from autoswing.research import replay_stop_geometry_skips
+        df = self.frame([100.0, 100.0, 100.0, 88.0])   # 2026-08 dates: period 1
+        skips = [{"symbol": "A", "date": df.index[1].date().isoformat(),
+                  "category": "stop_geometry", "entry": 100.0, "stop": 90.0}]
+        out = replay_stop_geometry_skips(skips, {"A": df}, 15,
+                                         df.index[-1].date())
+        frozen = out["verdict"]["frozen_as_landed"]
+        assert frozen["n"] == 25
+        assert frozen["avg_r"] == 0.282
+        assert frozen["total_r"] == 7.05
+        assert frozen["win_rate"] == 0.72
+        assert frozen["once_per_name"] == {
+            "n": 19, "avg_r": 0.264, "total_r": 5.02, "win_rate": 0.684}
+        assert frozen["landed"] == "2026-12-04"
+        assert "QUOTE THIS" in frozen["note"]
+        # the recomputed figures stay beside it, untouched by the constants
+        assert out["verdict"]["n"] == 1
+
     def test_skip_validation_requires_entry_and_stop_together(self):
         from autoswing.research import validate_skip
         base = {"symbol": "X", "category": "stop_geometry", "reason": "wide stop"}
