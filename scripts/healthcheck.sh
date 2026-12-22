@@ -4,9 +4,12 @@
 # change shape without warning; this finds out before a trading window does.
 set -uo pipefail
 
-REPO=/home/supper-user/autoswing
+# Paths are overridable so tests/test_healthcheck_script.py can run the
+# real script in a sandbox (fake uv and docker, scratch tree). Cron sets
+# none of these.
+REPO="${AUTOSWING_REPO:-/home/supper-user/autoswing}"
 LOG="$REPO/state/brain/logs/health-$(date +%F).log"
-LOCK=/tmp/autoswing-brain.lock
+LOCK="${AUTOSWING_HEALTH_LOCK:-/tmp/autoswing-brain.lock}"
 export PATH="$HOME/.local/bin:$PATH"
 mkdir -p "$(dirname "$LOG")"
 
@@ -20,6 +23,9 @@ fi
 
 cd "$REPO"
 FAILS=()
+# Complete output of every check that failed in THIS run. The gateway
+# self-heal below reads only this, never the day's log (see there).
+FAIL_OUT=""
 
 run_check() { # name, command...
   local name="$1"; shift
@@ -52,6 +58,7 @@ run_check() { # name, command...
     echo "  [...]" >>"$LOG"
     echo "$out" | tail -12 >>"$LOG"
     FAILS+=("$name")
+    FAIL_OUT+="$out"$'\n'
   fi
 }
 
@@ -81,7 +88,7 @@ except Exception: print('fail')
 case "$QSTATE" in
   ok)       echo "$(date -Is) OK   get-quote" >>"$LOG" ;;
   blackout) echo "$(date -Is) WARN get-quote: empty quote — market-data seat likely held by owner's live session" >>"$LOG" ;;
-  *)        echo "$(date -Is) FAIL get-quote" >>"$LOG"; echo "$QOUT" | tail -15 >>"$LOG"; FAILS+=("get-quote") ;;
+  *)        echo "$(date -Is) FAIL get-quote" >>"$LOG"; echo "$QOUT" | tail -15 >>"$LOG"; FAILS+=("get-quote"); FAIL_OUT+="$QOUT"$'\n' ;;
 esac
 # Fresh-price canary (2026-11-12). IB quotes on the paper account are ~15
 # minutes delayed, so entry limits are priced from the Yahoo print that
@@ -159,8 +166,24 @@ fi
 #   * always journals before and after, and re-verifies with gate-status;
 #   * never touches positions or orders — bracket legs live at IBKR and have
 #     been verified intact across both manual restarts.
-RESTART_STAMP=/tmp/autoswing-gw-restart.stamp
-if [ ${#FAILS[@]} -gt 0 ] && grep -q "10141" "$LOG" 2>/dev/null; then
+#
+# The signature is judged on THIS RUN's failed checks, and nothing else.
+# Until 2026-12-22 the test was "any check failed this run AND the string
+# 10141 appears anywhere in today's log". On Sunday 2026-12-20 the real
+# block came and went at 12:45 UTC as usual, but the Nasdaq scan was
+# failing every hour for an unrelated reason, so the 12:45 lines kept the
+# test true all day: nine "10141 persists, needs a human" notes and, once
+# the 6h cooldown lapsed at 19:45, a restart of a gateway whose every
+# broker check had just passed. The nightly review then reported a block
+# that "returned every hour". An admin action must key on what is broken
+# now, not on what today's log remembers.
+#
+# The code must stand alone as a number: 10141 inside a longer run of
+# digits (an order or perm id) in some other check's failure is not it.
+RESTART_STAMP="${AUTOSWING_GW_RESTART_STAMP:-/tmp/autoswing-gw-restart.stamp}"
+RESTART_WAIT="${AUTOSWING_GW_RESTART_WAIT:-90}"
+BLOCK_RE='(^|[^0-9])10141([^0-9]|$)'
+if [[ "$FAIL_OUT" =~ $BLOCK_RE ]]; then
   if [ -f "$RESTART_STAMP" ] && [ $(( $(date +%s) - $(stat -c %Y "$RESTART_STAMP") )) -lt 21600 ]; then
     echo "$(date -Is) 10141 seen but a gateway restart already ran within 6h — not retrying" >>"$LOG"
     uv run autoswing journal-note "HEALTHCHECK: error 10141 persists after a gateway restart within the last 6h. Auto-remediation is NOT retrying — this needs a human. The paper-disclaimer dialog may require accepting in the IBKR Client Portal as the PAPER user." >>"$LOG" 2>&1 || true
@@ -169,7 +192,7 @@ if [ ${#FAILS[@]} -gt 0 ] && grep -q "10141" "$LOG" 2>/dev/null; then
     echo "$(date -Is) AUTO-REMEDIATE: error 10141 detected, restarting ib-gateway" >>"$LOG"
     uv run autoswing journal-note "HEALTHCHECK AUTO-REMEDIATE: error 10141 (paper-disclaimer dialog) blocked all broker calls; restarting docker-ib-gateway-1. Bracket legs live at IBKR and are unaffected by a container restart (verified 08-25 and 08-31)." >>"$LOG" 2>&1 || true
     docker restart docker-ib-gateway-1 >>"$LOG" 2>&1 || echo "$(date -Is) gateway restart command FAILED" >>"$LOG"
-    sleep 90
+    sleep "$RESTART_WAIT"
     if uv run autoswing gate-status >>"$LOG" 2>&1; then
       echo "$(date -Is) AUTO-REMEDIATE OK: API responding after restart" >>"$LOG"
       uv run autoswing journal-note "HEALTHCHECK AUTO-REMEDIATE succeeded: API responding after gateway restart. Next window should verify positions and bracket legs before trading." >>"$LOG" 2>&1 || true
