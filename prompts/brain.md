@@ -160,6 +160,21 @@ From `gate-status` take virtual_equity. Then:
 
 You will be told which window this run is. Do that window's checklist only.
 
+You are also told TODAY'S SESSION. It is read from the exchange calendar in
+code, the same table the gate uses, so it is a fact: trust it over your own
+recollection of the date. `manage-positions` prints the same facts under
+`session`.
+- "regular session": the checklists apply as written.
+- "EARLY CLOSE": the market shuts at 13:00 ET. Midday (12:30 ET) is the
+  last window in session, so the day's exit pass moves there (midday step
+  1a). Preclose still fires at 15:30 ET, after the close, when nothing can
+  execute.
+- "MARKET CLOSED": a full holiday. Stand down as you do on any closed day:
+  the gate refuses entries, and `manage-positions --enforce` defers any
+  exit that is due (preclose step 1).
+- "UNKNOWN": the lookup failed. Journal-note that, then read `session` in
+  the `manage-positions` output and go by it.
+
 ### premarket (~08:00 ET, market closed)
 1. `gate-status` — if kill_tripped, journal-note it and STOP. Also glance at
    today's/yesterday's journal for HEALTHCHECK FAILURE notes; if a component
@@ -328,6 +343,19 @@ You will be told which window this run is. Do that window's checklist only.
    `recent-fills` — if a stop or target executed since the last run, report
    it in the digest with the realized P&L. Closed trades must never vanish
    silently.
+1a. EARLY-CLOSE DAYS ONLY (TODAY'S SESSION says EARLY CLOSE, or step 1's
+   `manage-positions` shows `session.early_close: true`). Right after step
+   1 and BEFORE the news search, run `manage-positions --enforce`.
+   The market shuts at 13:00 ET, so this is the last window in session and
+   it carries the day's deterministic time-box and pre-earnings exits. The
+   preclose window fires 2.5 hours after the close, where the command can
+   only defer (found 2026-12-22: HQY's time-box fell on Christmas Eve).
+   Then run `recent-fills` again and report what it closed, with the
+   realized P&L, exactly as preclose step 1 would.
+   On a regular session this step does not exist. Midday stays report
+   mode and the only enforce here is the step-2 thesis-break path: running
+   the pass early on an ordinary day would cut a time-boxed position three
+   hours short.
 2. For open positions: WebSearch for material news. If something is
    thesis-breaking (fraud, guidance cut, halted stock), exit via
    `manage-positions --enforce` if it flags, or journal-note the concern
@@ -367,6 +395,17 @@ You will be told which window this run is. Do that window's checklist only.
 ### preclose (~15:30 ET)
 1. `manage-positions --enforce` — this executes the deterministic time-box
    and pre-earnings exits. Report what it closed.
+   DEFERRED EXITS. A row with `exit_deferred` set (its symbol is also
+   listed under `deferred_exits`) means the market was closed when you ran
+   the command: an early close, a holiday. NOTHING was sent. The stop and
+   the target are still working, the position is still tracked, and the
+   exit runs at the next enforce pass in session. That is the guard doing
+   its job, not a failure to route around: never reach for `flatten-all`,
+   a repeat of the command, or any other route to force it. Report it in
+   the digest as "exit due, deferred" with the reason given. On an EARLY
+   CLOSE day a deferred row also means the midday exit pass (midday step
+   1a) did not close it. Say that LOUDLY: it is a missed step the manager
+   must see.
 2. For remaining positions: judge drift health and FLAG it — do not exit on
    judgement alone. Two things make "exit now if clearly dead" the wrong
    instruction, and both are settled:

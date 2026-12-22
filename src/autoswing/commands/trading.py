@@ -198,6 +198,36 @@ def _propose_trade(broker: Broker, args):
     return result
 
 
+def _exit_clock():
+    """Wall clock in ET. A seam: tests and replays pin it."""
+    from datetime import datetime
+
+    from ..calendar import ET
+    return datetime.now(ET)
+
+
+def _exit_window():
+    """May a deterministic exit be sent right now? -> (yes?, why, session).
+
+    `manage-positions --enforce` closes a position by cancelling its stop and
+    target and selling at market. Until 2026-12-22 it never asked whether the
+    market was open. On an early close the preclose window runs 2.5 hours
+    after the bell (HQY's time-box, Christmas Eve 2026), and on a holiday it
+    runs with no session at all.
+
+    It holds an exit back only when it KNOWS the market is closed. If the
+    session cannot be read at all, the exit goes ahead as it always did:
+    calendar trouble must never keep a position past its limit.
+    """
+    try:
+        from ..calendar import exit_window
+        return exit_window(_exit_clock())
+    except Exception as exc:  # noqa: BLE001
+        why = f"session unknown ({type(exc).__name__}), exit not held back"
+        return True, why, {"calendar": why, "market_open": None,
+                           "early_close": None, "detail": why}
+
+
 def _manage_positions(broker: Broker, enforce: bool, meta_path=None):
     from datetime import date
 
@@ -281,19 +311,16 @@ def _manage_positions(broker: Broker, enforce: bool, meta_path=None):
     # night; the stop filled on the first in-session tick). The alert still
     # fires either way — a cross that happened in-session and went unexecuted
     # is the real HPE failure, and a snapshot alone cannot tell the two apart.
+    # The same session read gates the deterministic exits further down
+    # (2026-12-22): see _exit_window.
+    _, _, session = _exit_window()
     closed_note = ""
-    try:
-        from datetime import datetime
-
-        from ..calendar import ET, is_market_open
-        open_now, session_why = is_market_open(datetime.now(ET))
-        if not open_now:
-            closed_note = (
-                f"; market is closed ({session_why}) — exit legs cannot "
-                "execute now, so an out-of-session cross renders this way "
-                "with a working bracket; verify the fill after the next open")
-    except Exception:
-        pass  # calendar trouble must never block position management
+    if session.get("market_open") is False:
+        closed_note = (
+            f"; market is closed ({session.get('detail')}) — exit legs cannot "
+            "execute now, so an out-of-session cross renders this way "
+            "with a working bracket; verify the fill after the next open")
+    deferred = []
 
     report = []
     for sym, pos in shorts.items():
@@ -344,7 +371,8 @@ def _manage_positions(broker: Broker, enforce: bool, meta_path=None):
                  "unrealized_pnl": pos.get("unrealized_pnl"),
                  "unrealized_pct": (round(100.0 * (mark - avg) / avg, 2)
                                     if mark and avg else None),
-                 "bracket_alert": None}
+                 "bracket_alert": None,
+                 "exit_deferred": None}
         # A mark trading beyond a live exit level while the position is
         # still open means that leg did NOT execute when it should have
         # (HPE 2026-09-11: sell limit 57.80 sat PreSubmitted all session
@@ -368,13 +396,34 @@ def _manage_positions(broker: Broker, enforce: bool, meta_path=None):
             broker.journal.record("manage.bracket_alert", symbol=sym,
                                   detail=entry["bracket_alert"])
         if enforce and action != "hold":
-            entry["close_result"] = broker.close_position(sym)
-            entry["enforced"] = True
-            del meta[sym]
+            # Asked again for every exit, not once per pass: the earnings
+            # lookups above take time, and the bell can ring mid-loop.
+            can_exit, exit_why, _ = _exit_window()
+            if can_exit:
+                entry["close_result"] = broker.close_position(sym)
+                entry["enforced"] = True
+                del meta[sym]
+            else:
+                # Closing means cancelling the stop and the target, then
+                # selling at market. Out of session the sell cannot fill, so
+                # the position would sit unprotected and untracked until IB
+                # ran or refused the order. Leave everything as it is: the
+                # bracket keeps working, the row stays in positions.json, and
+                # the next enforce pass in session takes the exit.
+                entry["exit_deferred"] = (
+                    f"{exit_why}: no order sent, stop and target left "
+                    "working, position still tracked. The exit runs at the "
+                    "next enforce pass in session")
+                deferred.append(sym)
+                broker.journal.record(
+                    "manage.exit_deferred", symbol=sym, action=action,
+                    detail=detail, reason=exit_why)
         report.append(entry)
 
     save_meta(meta_path, meta)
-    result = {"positions": report, "adopted_untracked": adopted, "enforce": enforce}
+    result = {"positions": report, "adopted_untracked": adopted,
+              "enforce": enforce, "session": session,
+              "deferred_exits": deferred}
     broker.journal.record("manage.review", result=result)
     return result
 

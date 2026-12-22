@@ -95,6 +95,22 @@ and the whole day's report was lost. Therefore:
    in either direction is worth one line the day it happens. The
    backtest's calendar cache is Nasdaq-only by design and does not fall
    back; never seed it from Yahoo.
+   HALF DAYS AND DEFERRED EXITS (since 2026-12-22): `manage-positions
+   --enforce` no longer sends an exit while the market is closed. It
+   leaves the stop, the target and the positions.json row alone, marks
+   the row `exit_deferred`, and journals `manage.exit_deferred`; the exit
+   runs at the next enforce pass in session. Each window log now opens
+   with a `session:` line, the same fact the brain is given. On an EARLY
+   CLOSE day (13:00 ET) the exit pass belongs to the MIDDAY window
+   (brain.md, midday step 1a), because preclose fires after the bell.
+   Read such a day this way: an enforced close in the midday
+   `manage.review` row is the day working. A `manage.exit_deferred` row
+   at preclose on an early-close day means midday missed its pass: report
+   it as the day's defect, name the position, and note that it is still
+   protected and exits next session one session late. On a full holiday a
+   deferred row is expected and needs no decision. A deferred exit is not
+   a closed trade and must not be counted as one (the counter keys on
+   `enforced`, and tests pin it). Never ask for the guard to be bypassed.
 4. **Scoreboard**: read `state/benchmark.jsonl`; compute bot vs VOO since
    inception and note drawdown. Read gate-status. Add TWO attribution lines:
    (a) strategy-only P&L — realized+unrealized excluding losses caused by

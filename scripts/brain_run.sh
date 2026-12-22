@@ -4,9 +4,11 @@
 set -euo pipefail
 
 WINDOW="${1:?usage: brain_run.sh <premarket|entry|midday|preclose>}"
-REPO=/home/supper-user/autoswing
+# Overridable so tests/test_brain_run_script.py can run this script in a
+# sandbox. Cron sets neither.
+REPO="${AUTOSWING_REPO:-/home/supper-user/autoswing}"
 LOGDIR="$REPO/state/brain/logs"
-LOCK=/tmp/autoswing-brain.lock
+LOCK="${AUTOSWING_BRAIN_LOCK:-/tmp/autoswing-brain.lock}"
 export PATH="$HOME/.local/bin:$PATH"
 
 # Models are PINNED, not inherited. Two reasons: (1) an account-level default
@@ -76,11 +78,23 @@ export AUTOSWING_WINDOW="$WINDOW"
 # "tomorrow" in a preclose digest) depends on it being right.
 TODAY_ET="$(TZ=America/New_York date '+%A %Y-%m-%d')"
 export AUTOSWING_TODAY_ET="$TODAY_ET"
+
+# Today's session, injected for the same reason, read from the exchange
+# calendar in code (autoswing/calendar.py, the table the gate uses). The brain
+# must not have to remember that a date is a half day. On an early close the
+# market shuts at 13:00 ET and the preclose window fires 2.5 hours later, so
+# the exit pass moves to midday (prompts/brain.md). Found 2026-12-22, two
+# sessions before HQY's time-box landed on Christmas Eve.
+# A failed lookup must never cost the window: the line then says UNKNOWN and
+# the playbook tells the brain where else to read it.
+SESSION_ET="$(timeout 60 uv run python -c 'from autoswing.calendar import session_fact; print(session_fact())' 2>/dev/null)" || SESSION_ET=""
+[ -n "$SESSION_ET" ] || SESSION_ET="UNKNOWN. The session lookup failed in brain_run.sh. Read session in the manage-positions output, and say so in the digest."
 OK=0
 ACTIVE_MODEL="$MODEL_PRIMARY"
 FELL_BACK=0
 {
   echo "=== $(date -Is) brain window: $WINDOW (model $ACTIVE_MODEL) ==="
+  echo "session: $SESSION_ET"
   # Transient API failures get up to 3 attempts (2026-08-13: a 1-second
   # "529 Overloaded" killed the entry window via set -e — no retry, no
   # alert). Only FAST failures retry: a run that died after >=120s may
@@ -94,7 +108,8 @@ FELL_BACK=0
     timeout --kill-after=60 2400 claude -p "$(cat prompts/brain.md)
 
 TODAY'S RUN WINDOW: $WINDOW
-TODAY (ET): $TODAY_ET" \
+TODAY (ET): $TODAY_ET
+TODAY'S SESSION (ET): $SESSION_ET" \
       --model "$ACTIVE_MODEL" \
       --settings config/brain-settings.json \
       --max-turns 60 \

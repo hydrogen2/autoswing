@@ -12,6 +12,10 @@ premarket 08:00, entry 10:00, midday 12:30, preclose 15:30 (dual UTC entries
 web search only; gate-reset and flatten-all denied). Deterministic exits —
 time-box (15 trading days), pre-earnings buffer (2 days), unverifiable
 earnings date — are enforced by `manage-positions --enforce`, not the LLM.
+That command never sends an exit into a closed market: out of session it
+leaves the bracket working and reports the exit as deferred. On an early
+close (13:00 ET) the exit pass runs at the midday window; every window is
+told the day's session from `autoswing/calendar.py`.
 `benchmark-mark` records daily equity vs VOO in state/benchmark.jsonl.
 
 ```bash

@@ -56,6 +56,21 @@ def _no_exdiv_network(monkeypatch):
     monkeypatch.setattr(earnings, "next_ex_dividend_date", lambda sym: "none")
 
 
+@pytest.fixture(autouse=True)
+def _in_session(monkeypatch):
+    # Since 2026-12-22 `--enforce` holds an exit back while the market is
+    # closed, so without a pinned clock these tests would depend on when the
+    # suite runs. Worse, the "never enforces" tests would pass out of hours
+    # for the wrong reason. Pin a plain Wednesday at 15:30 ET, the preclose
+    # window. Out-of-session behaviour lives in test_exit_session_guard.py.
+    from datetime import datetime
+
+    import autoswing.commands.trading as trading
+    from autoswing.calendar import ET
+    monkeypatch.setattr(trading, "_exit_clock",
+                        lambda: datetime(2026, 7, 15, 15, 30, tzinfo=ET))
+
+
 @pytest.fixture
 def meta_path(tmp_path):
     path = tmp_path / "positions.json"
