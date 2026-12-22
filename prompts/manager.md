@@ -80,6 +80,21 @@ and the whole day's report was lost. Therefore:
    v2 from 2026-11-12 by the owner's ruling. Give one line a day: the
    day's virtual entries per book by entry_price_source, naming any that
    opened in session on a source other than "fresh".
+   CALENDAR SOURCE (since 2026-12-22): the scans read Nasdaq's earnings
+   calendar when it answers and Yahoo's when it does not (owner ruling;
+   Nasdaq has refused this server since 12-17). Every `data.scan_candidates`,
+   `forecast.scan_upcoming`, `shadow.scan_movers` and `forecast.scored`
+   journal row carries the source; scan-candidates also records
+   `calendar_days` and `calendar_fallback_reason`. "yahoo" is NOT a defect
+   and needs no decision. Report under System, in one line, which source
+   fed the day's scans, and name any live entry that came from a
+   Yahoo-fed scan: those trades are a different measurement from the
+   months before (Yahoo and Nasdaq agree on reported EPS within 2 cents
+   for only about 6 names in 10, and Yahoo gives no analyst count). A
+   scan that FAILS naming both sources is the defect. A change of source
+   in either direction is worth one line the day it happens. The
+   backtest's calendar cache is Nasdaq-only by design and does not fall
+   back; never seed it from Yahoo.
 4. **Scoreboard**: read `state/benchmark.jsonl`; compute bot vs VOO since
    inception and note drawdown. Read gate-status. Add TWO attribution lines:
    (a) strategy-only P&L — realized+unrealized excluding losses caused by

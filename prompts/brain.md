@@ -51,6 +51,43 @@ A quality candidate has ALL of:
 Skip freely. Zero trades is a fine outcome; most days that IS the right
 outcome. Never trade to be busy.
 
+## Which earnings calendar fed the scan
+
+`scan-candidates`, `scan-upcoming`, `scan-movers` and `forecast-score` all
+read one earnings calendar: Nasdaq's when it answers, Yahoo's when it does
+not (owner ruling 2026-12-22, after Nasdaq began refusing this server on
+12-17 and every scan sat dark for five days). Each result names its source
+in `calendar_source` ("nasdaq", "yahoo" or "mixed"); scan-candidates also
+puts it on every candidate row.
+
+- A Yahoo-fed scan is a REAL scan. Work it exactly as you would a Nasdaq
+  one. Do not stand down because the source is "yahoo". Stand down only
+  when the command itself fails (ok: false), as before.
+- Say so in the digest: one line naming the source whenever it is not
+  "nasdaq", and name it beside any entry taken from such a scan. Trades
+  found on Yahoo's calendar are a different measurement from the months
+  before them, and the record must let anyone tell the two apart.
+- Yahoo's EPS figures are often on a different basis from Nasdaq's (the two
+  agreed within 2 cents on about 6 names in 10 when compared). Your
+  existing discipline covers this and matters more here: never take
+  `surprise_pct` on trust; confirm the beat against the company's own
+  release before calling a candidate quality.
+- `num_estimates` is null on Yahoo rows and the flag reads
+  `coverage_unknown`. That means "not available": not zero, not thin. If
+  analyst coverage matters to the call, check it yourself.
+- `announced_at` is the release time Yahoo states. `timing` "unknown" with
+  an in-session `announced_at` means the company reported during market
+  hours, so which session is the reaction day is a judgment: read the tape
+  (and `ambiguous_reaction_day`, when raised) before trusting `move_pct`.
+- Yahoo lists a few dozen OTC foreign tickers (five letters ending F, Y or
+  D) that have no price data. `price_data_missing` in the tens on a Yahoo
+  scan is that, not an outage.
+- Forecasts: the consensus `scan-upcoming` shows is Yahoo's when the source
+  is "yahoo". Anchor the call to the figure shown, as always; the scorer
+  grades against the same source.
+- Never try to reach Nasdaq some other way. If `calendar_source` goes back
+  to "nasdaq" on its own, note it in the digest and carry on.
+
 ## Sizing a proposal
 
 From `gate-status` take virtual_equity. Then:

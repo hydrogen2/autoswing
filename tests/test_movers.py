@@ -233,3 +233,37 @@ class TestScanMoversRecheckRoundTrip:
         assert recheck["volume_verdict"] == CONFIRMED
         assert r2["pending_recheck"] == []
         assert json.loads((tmp_path / "pending_movers.json").read_text()) == []
+
+
+class TestEarningsExclusionSource:
+    """The recent-earnings exclusion reads the earnings calendar, which is
+    Nasdaq when it answers and Yahoo when it does not (2026-12-22). The
+    scan says which one fed it."""
+
+    RISK = {"min_avg_dollar_volume": 5_000_000, "min_price": 5.0}
+
+    def _scan(self, monkeypatch, tmp_path, nasdaq_rows):
+        import autoswing.data.earnings as earnings
+        monkeypatch.setattr(movers, "_screen_symbols", lambda: ["CNH"])
+        monkeypatch.setattr(
+            movers, "fetch_history",
+            lambda syms, period="3mo": {
+                "CNH": mover_df(date(2026, 9, 2), 22, 1_860_000)})
+        monkeypatch.setattr(movers, "_reported_recently",
+                            lambda sym, days, today: (False, None))
+        monkeypatch.setattr(earnings, "fetch_calendar_rows", nasdaq_rows)
+        monkeypatch.setattr(earnings, "_yahoo_calendar_rows",
+                            lambda first, last: [])
+        return scan_movers(self.RISK, today=date(2026, 9, 2),
+                           now=et(2026, 9, 2, 15, 30), state_dir=tmp_path)
+
+    def test_nasdaq_fed_exclusion_says_nasdaq(self, monkeypatch, tmp_path):
+        r = self._scan(monkeypatch, tmp_path, lambda day, session=None: [])
+        assert r["earnings_calendar_source"] == "nasdaq"
+
+    def test_yahoo_fed_exclusion_says_yahoo(self, monkeypatch, tmp_path):
+        def refused(day, session=None):
+            raise OSError("stream reset")
+        r = self._scan(monkeypatch, tmp_path, refused)
+        assert r["earnings_calendar_source"] == "yahoo"
+        assert r["scanned"] == 1

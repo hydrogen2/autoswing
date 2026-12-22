@@ -20,6 +20,9 @@ def _dispatch_data(config, journal: Journal, args):
             scanned=result["scanned"], passing=result["passing"],
             price_data_missing=result["price_data_missing"],
             price_data_missing_symbols=result["price_data_missing_symbols"],
+            calendar_source=result.get("calendar_source"),
+            calendar_days=result.get("calendar_days"),
+            calendar_fallback_reason=result.get("calendar_fallback_reason"),
             symbols=[c["symbol"] for c in result["candidates"]],
             # Instrument #8 needs a durable dated record to regress against
             # drift at ~100 candidates; stdout is not a ledger.
@@ -40,6 +43,8 @@ def _dispatch_data(config, journal: Journal, args):
                              state_dir=PROJECT_ROOT / "state" / "shadow")
         journal.record("shadow.scan_movers", scanned=result["scanned"],
                        passing=result["passing"],
+                       earnings_calendar_source=result.get(
+                           "earnings_calendar_source"),
                        symbols=[c["symbol"] for c in result["candidates"]],
                        prior_session_recheck=[
                            {k: r.get(k) for k in ("symbol", "session",
@@ -743,22 +748,32 @@ def _forecast_paths():
 def _scan_upcoming(days: int, journal: Journal):
     from datetime import date, timedelta
 
-    from ..data.earnings import fetch_calendar_day
+    from ..data.earnings import (
+        calendar_provenance, calendar_span, fetch_calendar_day,
+    )
     from ..data.prices import fetch_history
 
     today = date.today()
     rows = []
-    for offset in range(days + 1):
-        d = today + timedelta(days=offset)
-        if d.weekday() >= 5:
-            continue
-        for r in fetch_calendar_day(d):
-            rows.append({
-                "symbol": r.symbol, "company": r.company,
-                "report_date": r.report_date, "timing": r.timing,
-                "eps_forecast": r.eps_forecast, "num_estimates": r.num_estimates,
-                "market_cap": r.market_cap,
-            })
+    # One declared span, so the Yahoo source answers the whole look-ahead
+    # from a single query when Nasdaq is not answering.
+    with calendar_span(today, today + timedelta(days=days)):
+        for offset in range(days + 1):
+            d = today + timedelta(days=offset)
+            if d.weekday() >= 5:
+                continue
+            for r in fetch_calendar_day(d):
+                rows.append({
+                    "symbol": r.symbol, "company": r.company,
+                    "report_date": r.report_date, "timing": r.timing,
+                    "eps_forecast": r.eps_forecast,
+                    "num_estimates": r.num_estimates,
+                    "market_cap": r.market_cap,
+                    # The consensus a forecast is logged against comes
+                    # from this row: say whose consensus it is.
+                    "calendar_source": r.source,
+                })
+    provenance = calendar_provenance()
     # Enrich the biggest 30 by market cap with liquidity data.
     rows.sort(key=lambda r: r["market_cap"] or 0, reverse=True)
     top = [r["symbol"] for r in rows[:30]]
@@ -774,8 +789,13 @@ def _scan_upcoming(days: int, journal: Journal):
                 # (IPST/SNYR 2026-09-17), not a liquid name.
                 r["quality_flags"] = ["adv_exceeds_market_cap"]
     journal.record("forecast.scan_upcoming", count=len(rows),
+                   calendar_source=provenance["source"],
+                   calendar_fallback_reason=provenance["nasdaq_error"],
                    enriched=[r["symbol"] for r in rows[:30]])
-    return {"count": len(rows), "reporters": rows[:60]}
+    return {"count": len(rows),
+            "calendar_source": provenance["source"],
+            "calendar_fallback_reason": provenance["nasdaq_error"],
+            "reporters": rows[:60]}
 
 
 def _forecast_log(args, journal: Journal):
@@ -839,7 +859,9 @@ def _forecast_log(args, journal: Journal):
 def _forecast_score(journal: Journal):
     from datetime import date, datetime, timezone
 
-    from ..data.earnings import fetch_calendar_day, reported_surprise
+    from ..data.earnings import (
+        calendar_provenance, fetch_calendar_day, reported_surprise,
+    )
     from ..data.prices import fetch_history, reaction_metrics
     from ..forecast import (
         append_jsonl, awaiting_actuals, load_jsonl, score_forecast,
@@ -904,10 +926,15 @@ def _forecast_score(journal: Journal):
         results.append({k: entry[k] for k in
                         ("forecast_id", "eps_correct", "reaction_correct",
                          "eps_actual", "reaction_actual", "scorable")})
+    # A row's surprise is graded against ITS source's consensus. While
+    # Yahoo stands in for Nasdaq the two can sit a cent apart, enough to
+    # flip a marginal call, so the record says which calendar graded.
+    calendar_source = calendar_provenance()["source"]
     journal.record("forecast.scored", scored=len(results),
-                   awaiting_actuals=still_pending, results=results)
+                   awaiting_actuals=still_pending,
+                   calendar_source=calendar_source, results=results)
     return {"scored": len(results), "awaiting_actuals": still_pending,
-            "results": results}
+            "calendar_source": calendar_source, "results": results}
 
 
 # -- wheel book ----------------------------------------------------------------

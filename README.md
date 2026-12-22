@@ -20,8 +20,12 @@ uv run autoswing next-earnings NVDA             # gate-compatible next-report lo
 ```
 Data sources (free tier): Nasdaq public earnings calendar (dates, EPS
 estimate/actual, surprise), yfinance (prices, reactions, ADV, next report
-dates). Data honesty rule: unverifiable facts are reported as "unknown",
-which the risk gate rejects — the pipeline never guesses.
+dates). When Nasdaq does not answer, the live scans read Yahoo's earnings
+calendar through yfinance instead and stamp every result with
+`calendar_source` (since 2026-12-22; the two sources differ, see
+`src/autoswing/data/earnings.py`). The backtest's calendar cache stays
+Nasdaq-only. Data honesty rule: unverifiable facts are reported as
+"unknown", which the risk gate rejects — the pipeline never guesses.
 
 ## One-time setup
 

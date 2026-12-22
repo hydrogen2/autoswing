@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 
-from .earnings import Report, recent_reporters
+from .earnings import Report, calendar_provenance, recent_reporters
 from .prices import Reaction, fetch_history, reaction_metrics
 
 # A surprise this large, answered by a market move this far the OTHER way,
@@ -63,6 +63,11 @@ def build_candidate(report: Report, reaction: Reaction | None, floors: dict,
         "company": report.company,
         "report_date": report.report_date,
         "timing": report.timing,
+        # Which calendar the row came from ("nasdaq" | "yahoo") and, on
+        # Yahoo rows, the release time it states. The sources grade EPS on
+        # different bases, so the row says which one is speaking.
+        "calendar_source": report.source,
+        "announced_at": report.announced_at,
         "eps_actual": report.eps_actual,
         "eps_forecast": report.eps_forecast,
         "surprise_pct": report.surprise_pct,
@@ -215,9 +220,17 @@ def scan(risk_config: dict, days_back: int = 3, min_move_pct: float = 3.0,
     # Surfaced so a shrinking candidate list is attributable to a data outage
     # rather than read as "nothing qualified today".
     no_prices = sorted(s for s in by_symbol if s not in history)
+    provenance = calendar_provenance()
     return {
         "scanned": len(candidates),
         "passing": len(passing),
+        # Nasdaq when it answers, Yahoo when it does not (owner ruling
+        # 2026-12-22). A Yahoo-fed scan is a real scan, but not the same
+        # measurement: see data/earnings.py. calendar_fallback_reason is
+        # Nasdaq's error when Yahoo stood in, else null.
+        "calendar_source": provenance["source"],
+        "calendar_days": provenance["by_day"],
+        "calendar_fallback_reason": provenance["nasdaq_error"],
         "insider_enrichment_skipped": enrich_skipped,
         "price_data_missing": len(no_prices),
         "price_data_missing_symbols": no_prices,

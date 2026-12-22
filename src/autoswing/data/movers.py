@@ -12,7 +12,7 @@ import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .earnings import recent_reporters
+from .earnings import calendar_provenance, recent_reporters
 from .prices import (
     FULL_SESSION, PARTIAL_SESSION, UNDETERMINED, V2_VOLUME_CONFIRM_RATIO,
     fetch_history, session_complete, volume_verdict,
@@ -182,6 +182,7 @@ def scan_movers(risk_config: dict, min_move_pct: float = 5.0,
     recent_earnings = {
         r.symbol for r in recent_reporters(earnings_exclusion_days, today=today)
     }
+    earnings_calendar_source = calendar_provenance()["source"]
 
     fetch_syms = list(dict.fromkeys(
         symbols + [p["symbol"] for p in pending]))
@@ -260,6 +261,10 @@ def scan_movers(risk_config: dict, min_move_pct: float = 5.0,
     return {
         "scanned": len(symbols),
         "passing": len(candidates),
+        # Which calendar fed the recent-earnings exclusion ("nasdaq",
+        # "yahoo" or "mixed"); Yahoo lists about nine in ten of Nasdaq's
+        # names, so the exclusion is slightly looser when it stands in.
+        "earnings_calendar_source": earnings_calendar_source,
         "candidates": candidates,
         "rejected": [{"symbol": r["symbol"], "rejects": r["rejects"]}
                      for r in rejected],
