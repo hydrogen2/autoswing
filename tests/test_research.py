@@ -444,6 +444,72 @@ class TestFillQuality:
         assert out["targets"]["at_reference"] == 1
 
 
+class TestEntryFillFloor:
+    """Registered row-18 worst-case floor: P&L if every entry had filled
+    exactly at its limit. Terms closed to revision (owner 2026-12-22)."""
+
+    FILLS = [
+        # filled 0.50 under a 50.00 limit on 100 shares: $50 of improvement
+        {"symbol": "A", "day": "2026-12-01", "shares": 100.0,
+         "price": 49.50, "entry_limit": 50.0},
+        # filled exactly at the limit
+        {"symbol": "B", "day": "2026-12-10", "shares": 10.0,
+         "price": 20.0, "entry_limit": 20.0},
+    ]
+    MARKS = {
+        "2026-11-28": {"virtual_equity": 50000.0},
+        "2026-12-01": {"virtual_equity": 50100.0},
+        "2026-12-15": {"virtual_equity": 50400.0},
+    }
+
+    def test_registered_terms(self):
+        from autoswing.research import (
+            ENTRY_FILL_FLOOR_REQUIRED_N, entry_fill_floor,
+        )
+        assert ENTRY_FILL_FLOOR_REQUIRED_N == 100
+        out = entry_fill_floor([], 0, {}, [])
+        assert out["required_closed_trades"] == 100
+        assert "WORST-CASE FLOOR" in out["label"]
+
+    def test_running_figure_uses_all_fills_and_latest_mark(self):
+        from autoswing.research import entry_fill_floor
+        out = entry_fill_floor(self.FILLS, 1, self.MARKS,
+                               ["2026-12-02"], required_n=100)
+        assert out["amount_usd"] == 50.0
+        # bps companion is against the LIMIT notional (5000 + 200)
+        assert out["amount_bps_of_entry_notional"] == round(
+            1e4 * 50.0 / 5200.0, 1)
+        assert out["entries_matched"] == 2
+        assert out["entries_at_limit"] == 1
+        assert out["entries_unmatched"] == 1
+        assert out["raw_pnl_usd"] == 400.0      # latest mark - first mark
+        assert out["floor_usd"] == 350.0        # raw minus AMOUNT
+        assert out["status"].startswith("running at 1/100")
+
+    def test_landed_read_pins_the_session_and_its_mark(self):
+        from autoswing.research import entry_fill_floor
+        # the 2nd close lands 2026-12-05: the B fill (12-10) is after the
+        # landing session and must stay out, and the mark is the latest on
+        # or before the session, never a later one
+        out = entry_fill_floor(self.FILLS, 0, self.MARKS,
+                               ["2026-12-05", "2026-12-03", "2026-12-20"],
+                               required_n=2)
+        assert out["status"].startswith("landed 2026-12-05")
+        assert out["entries_matched"] == 1
+        assert out["amount_usd"] == 50.0
+        assert out["mark_date"] == "2026-12-01"
+        assert out["raw_pnl_usd"] == 100.0
+        assert out["floor_usd"] == 50.0
+
+    def test_no_marks_reports_the_gap_instead_of_inventing_pnl(self):
+        from autoswing.research import entry_fill_floor
+        out = entry_fill_floor(self.FILLS, 0, {}, [])
+        assert out["amount_usd"] == 50.0
+        assert out["raw_pnl_usd"] is None
+        assert out["floor_usd"] is None
+        assert "no benchmark marks" in out["status"]
+
+
 class TestDriftExhaustionExit:
     """Conditional exit (green-lit 2026-09-15): if a trade has not reached
     +0.5R by day 8, close it rather than waiting out the 15-day box."""

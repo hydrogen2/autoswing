@@ -610,6 +610,75 @@ def fill_quality(journal_dir: Path, tolerance_pct: float = 0.5) -> dict:
     }
 
 
+# Registered worst-case entry-fill floor (docs/research-backlog.md row 18,
+# owner-approved 2026-12-22 at 72 of 100 closed trades; terms CLOSED to
+# revision — a change is a dated owner ruling in the backlog). AMOUNT is the
+# plain dollar sum of (entry limit - fill price) x shares over every matched
+# live entry fill; FLOOR is raw P&L (latest virtual_equity mark minus the
+# first mark in state/benchmark.jsonl) minus AMOUNT. The registered read is
+# taken as of the session on which the 100th live trade closes (the
+# lessons.extract_closed_trades counter): matched entry fills dated on or
+# before that session against that session's mark, quoted as landed from
+# then on. Until then the figure is RUNNING and says so.
+ENTRY_FILL_FLOOR_REQUIRED_N = 100
+ENTRY_FILL_FLOOR_LABEL = (
+    "WORST-CASE FLOOR: P&L if every entry had filled exactly at its limit. "
+    "Not a measure of paper flattery and not an estimate of live slippage — "
+    "a live marketable limit also fills below its limit much of the time, so "
+    "the true live shortfall lies between zero and this amount."
+)
+
+
+def entry_fill_floor(entry_fills: list[dict], unmatched: int,
+                     marks: dict[str, dict], closed_dates: list[str],
+                     required_n: int = ENTRY_FILL_FLOOR_REQUIRED_N) -> dict:
+    """The registered row-18 block: AMOUNT, its bps-of-entry-notional
+    companion, and FLOOR. Entries only — stop and target fills carry their
+    own slippage lines, and a market exit has no promised price. An entry
+    fill with no matched proposal is counted and printed, never estimated."""
+    landed = len(closed_dates) >= required_n
+    landing_session = sorted(closed_dates)[required_n - 1] if landed else None
+    rows = [r for r in entry_fills
+            if not landed or r["day"] <= landing_session]
+    amount = sum((r["entry_limit"] - r["price"]) * r["shares"] for r in rows)
+    limit_notional = sum(r["entry_limit"] * r["shares"] for r in rows)
+    days = sorted(marks)
+    block: dict = {
+        "label": ENTRY_FILL_FLOOR_LABEL,
+        "amount_usd": round(amount, 2),
+        "amount_bps_of_entry_notional":
+            round(1e4 * amount / limit_notional, 1) if limit_notional else None,
+        "entries_matched": len(rows),
+        "entries_at_limit":
+            sum(1 for r in rows if r["price"] == r["entry_limit"]),
+        "entries_unmatched": unmatched,
+        "closed_trades": len(closed_dates),
+        "required_closed_trades": required_n,
+    }
+    if not days:
+        return block | {"status": "no benchmark marks: raw P&L unavailable",
+                        "raw_pnl_usd": None, "floor_usd": None}
+    first = marks[days[0]]["virtual_equity"]
+    if landed:
+        # that session's mark; if the close landed on a day without a mark,
+        # the latest mark on or before it (never a later one)
+        prior = [d for d in days if d <= landing_session]
+        mark_day = prior[-1] if prior else days[0]
+        status = (f"landed {landing_session}: quoted as landed — matched "
+                  f"entry fills on or before that session against its mark")
+    else:
+        mark_day = days[-1]
+        status = (f"running at {len(closed_dates)}/{required_n} closed "
+                  f"trades: the figure moves until the {required_n}th closes")
+    raw_pnl = marks[mark_day]["virtual_equity"] - first
+    return block | {
+        "status": status,
+        "mark_date": mark_day,
+        "raw_pnl_usd": round(raw_pnl, 2),
+        "floor_usd": round(raw_pnl - amount, 2),
+    }
+
+
 # Registered period split (docs/research-backlog.md row 17). The first period
 # LANDED at the 2026-12-04 read: n=25 per-row, frozen as registered. The owner
 # ruled 2026-12-09 ("count by name", before any second-period row closed) that

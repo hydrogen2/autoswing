@@ -94,13 +94,22 @@ def _dispatch_data(config, journal: Journal, args):
         return _entry_counterfactual(journal)
     if args.command == "fill-quality":
         from ..config import PROJECT_ROOT
-        from ..research import fill_quality
+        from ..lessons import extract_closed_trades
+        from ..regime import load_benchmark_marks
+        from ..research import entry_fill_floor, fill_quality
 
         result = fill_quality(PROJECT_ROOT / "journal")
+        result["worst_case_floor"] = entry_fill_floor(
+            result["entries"]["fills"], result["unmatched"],
+            load_benchmark_marks(PROJECT_ROOT / "state" / "benchmark.jsonl"),
+            [t.closed_date
+             for t in extract_closed_trades(PROJECT_ROOT / "journal")],
+        )
         journal.record("research.fill_quality", summary={
             k: {m: v for m, v in result[k].items() if m != "fills"}
             for k in ("entries", "stops", "targets", "market_exits")
-        } | {"unmatched": result["unmatched"]})
+        } | {"unmatched": result["unmatched"],
+             "worst_case_floor": result["worst_case_floor"]})
         return result
     if args.command == "regime-outcomes":
         from ..config import PROJECT_ROOT
